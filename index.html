@@ -54,7 +54,9 @@ if(qa)console.error=(...args)=>fail('ERR '+args.join(' '))
   const origFetch=window.fetch.bind(window),q=[],CHUNK=524288
   const isRemote=/(?:serveousercontent\.com|loca\.lt|lhr\.life)$/i.test(location.hostname)
   const maxConc=isRemote?3:16
-  let active=0
+  let active=0,doneCount=0,totalCount=0
+  const stageEl=document.getElementById('stage')
+  const bumpProgress=()=>{if(stageEl&&!stageEl.closest('#menu'))stageEl.textContent=`LOADING ASSETS · ${doneCount}/${totalCount}`}
   const fetchRetry=async(url,init)=>{
     for(let i=0;i<4;i++){
       try{
@@ -89,10 +91,10 @@ if(qa)console.error=(...args)=>fail('ERR '+args.join(' '))
       const {args,resolve,reject}=q.shift();active++
       const url=typeof args[0]==='string'?args[0]:args[0]?.href||args[0]?.url||''
       const useChunks=isRemote&&url.includes('/assets/')&&(!args[1]?.method||args[1].method==='GET')
-      ;(useChunks?fetchChunked(args[0],args[1]):fetchRetry(...args)).then(resolve,reject).finally(()=>{active--;pump()})
+      ;(useChunks?fetchChunked(args[0],args[1]):fetchRetry(...args)).then(resolve,reject).finally(()=>{active--;doneCount++;bumpProgress();pump()})
     }
   }
-  window.fetch=(...args)=>new Promise((resolve,reject)=>{q.push({args,resolve,reject});pump()})
+  window.fetch=(...args)=>new Promise((resolve,reject)=>{totalCount++;bumpProgress();q.push({args,resolve,reject});pump()})
 }
 try{
   const game=await import('./src/game.js')
