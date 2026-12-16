@@ -180,10 +180,11 @@ export function hud(api){
   hold-=dt
   if(hold<=0)note.classList.remove('up')
   set(area,icon('pin')+spot(g.position.x,g.position.z)+(mp?.roomCode?' &nbsp;·&nbsp; <span class="mpHudTag">'+(mp.players.length+1)+' ONLINE</span>':''))
-  set(action,(!drive&&g.distance()<=4.05)?key('F')+' Enter BMW':drive&&Math.abs(g.car.speed)<1.8?key('F')+' Exit car':'')
+  const nearFriend=!drive&&!mp?.ridingId?mp?.nearestFriend(g.walk.x,g.walk.z,5.5):null
+  set(action,mp?.ridingId?key('E')+' Exit '+mp.ridingName+"'s BMW":nearFriend?key('E')+' Ride with '+nearFriend.name:(!drive&&g.distance()<=4.05)?key('F')+' Enter BMW':drive&&Math.abs(g.car.speed)<1.8?key('F')+' Exit car':'')
   set(read,drive?'<b>'+Math.round(Math.abs(g.car.speed)*3.6)+'</b> km/h &nbsp; '+(g.car.speed<-.15?'R':Math.abs(g.car.speed)<.2?'P':'D'+g.car.gear)+
    '<span class="charge'+(g.car.boosting?' active':'')+'"><i style="width:'+Math.round(g.car.nitro*100)+'%"></i></span><small>'+(document.documentElement.classList.contains('touch-play')?'':'SHIFT &nbsp; ')+'NITRO &nbsp; '+Math.round(g.car.nitro*100)+'%</small>':'')
-  set(get('hint'),drive?key('Shift')+' Nitro '+key('C')+' Camera '+key('L')+' Lights '+key('G')+' Horn '+key('M')+' Map '+key('Esc')+' Menu':key('WASD')+' Move '+key('Shift')+' Sprint '+key('M')+' Map '+key('Esc')+' Menu')
+  set(get('hint'),mp?.ridingId?key('C')+' Camera '+key('E')+' Exit Car '+key('M')+' Map '+key('Esc')+' Menu':drive?key('Shift')+' Nitro '+key('C')+' Camera '+key('L')+' Lights '+key('G')+' Horn '+key('M')+' Map '+key('Esc')+' Menu':key('WASD')+' Move '+key('Shift')+' Sprint '+key('M')+' Map '+key('Esc')+' Menu')
   get('hint').style.opacity=(now<11||drive&&Math.abs(g.car.speed)<4)?1:0
  }
  app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)command(b.dataset.act)})
@@ -198,6 +199,11 @@ export function hud(api){
      return
    }
    if(k==='KeyG'){mp?.sendHorn();return}
+   if(k==='KeyE'){
+     if(mp?.ridingId){mp.stopRiding(g.walk);return}
+     if(!g.driving){const f=mp?.nearestFriend(g.walk.x,g.walk.z,5.5);if(f){mp.startRiding(f.id);return}}
+   }
+   if(k==='KeyC'&&mp?.ridingId){mp.togglePassengerView();return}
    if(k==='KeyM'){pause('map');return}
    if(k==='KeyH'){hide=!hide;info.hidden=hide;note.classList.remove('up');return}
    if(k==='KeyP'){pause('climate');return}

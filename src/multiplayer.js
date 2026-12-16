@@ -78,6 +78,10 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
   let hostId = null
   let sendTimer = 0
   let pendingAction = null
+  let ridingId = null
+  let passengerInside = true
+  const passPos = new T.Vector3()
+  const passLook = new T.Vector3()
 
   const saved = (() => {
     try {
@@ -149,6 +153,7 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
   }
 
   function removeRemote(id) {
+    if (ridingId === id) ridingId = null
     const entry = remotes.get(id)
     if (!entry) return
     if (entry.bmw) scene.remove(entry.bmw.root)
@@ -288,6 +293,91 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     }
   }
 
+  function nearestFriend(x, z, maxDist = 5.5) {
+    let best = null
+    let bestD2 = maxDist * maxDist
+    for (const entry of remotes.values()) {
+      if (!entry.ready || !entry.bmw) continue
+      const dx = entry.cur.x - x
+      const dz = entry.cur.z - z
+      const d2 = dx * dx + dz * dz
+      if (d2 < bestD2) {
+        bestD2 = d2
+        best = entry
+      }
+    }
+    return best
+  }
+
+  function startRiding(id) {
+    const entry = remotes.get(id)
+    if (!entry) return false
+    ridingId = id
+    passengerInside = true
+    notice('Riding with ' + entry.name + ' (Press E to exit, C for camera)')
+    notifyChange()
+    return true
+  }
+
+  function stopRiding(walk) {
+    const entry = ridingId ? remotes.get(ridingId) : null
+    if (entry && walk) {
+      const s = Math.sin(entry.cur.yaw)
+      const c = Math.cos(entry.cur.yaw)
+      walk.x = entry.cur.x + 2.2 * c
+      walk.z = entry.cur.z - 2.2 * s
+      walk.yaw = entry.cur.yaw
+      walk.pitch = -0.1
+      walk.speed = 0
+    }
+    ridingId = null
+    if (entry) notice("Exited " + entry.name + "'s BMW")
+    notifyChange()
+  }
+
+  function togglePassengerView() {
+    if (!ridingId) return
+    passengerInside = !passengerInside
+  }
+
+  function posePassenger(camera, walk) {
+    if (!ridingId) return false
+    const entry = remotes.get(ridingId)
+    if (!entry || !entry.ready || !entry.bmw) return false
+    const c = entry.cur
+    walk.x = c.x
+    walk.z = c.z
+    entry.bmw.root.updateMatrixWorld(true)
+    if (passengerInside) {
+      // Front passenger seat (+0.395 right of center, matching driver eye at -0.395)
+      passPos.set(0.395, 1.044, 0.205).applyMatrix4(entry.bmw.root.matrixWorld)
+      passLook.set(0.395, 1.01, 25).applyMatrix4(entry.bmw.root.matrixWorld)
+      camera.position.copy(passPos)
+      camera.lookAt(passLook)
+      if (camera.fov !== 64 || camera.near !== 0.041) {
+        camera.near = 0.041
+        camera.fov = 64
+        camera.updateProjectionMatrix()
+      }
+    } else {
+      const dist = 6.5
+      camera.position.set(
+        c.x - dist * Math.sin(c.yaw),
+        c.y + 2.25,
+        c.z - dist * Math.cos(c.yaw)
+      )
+      passLook.set(c.x + 2.2 * Math.sin(c.yaw), c.y + 1.05, c.z + 2.2 * Math.cos(c.yaw))
+      camera.lookAt(passLook)
+      if (camera.fov !== 55 || camera.near !== 0.155) {
+        camera.near = 0.155
+        camera.fov = 55
+        camera.updateProjectionMatrix()
+      }
+    }
+    camera.updateMatrixWorld(true)
+    return true
+  }
+
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(obj))
@@ -389,6 +479,8 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
       c.nitro = t.nitro
 
       if (entry.ready && entry.bmw) {
+        const isPassenger = ridingId === entry.id
+        if (entry.tag) entry.tag.sprite.visible = !isPassenger
         entry.bmw.root.position.set(c.x, c.y, c.z)
         entry.bmw.root.rotation.order = 'YXZ'
         entry.bmw.root.rotation.set(c.pitch, c.yaw, c.roll)
@@ -397,7 +489,7 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
           steer: c.steer,
           braking: c.braking,
           lights: c.lights,
-          inside: false,
+          inside: isPassenger && passengerInside,
           time,
         })
       }
@@ -417,6 +509,13 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     sendChat,
     sendHorn,
     update,
+    nearestFriend,
+    startRiding,
+    stopRiding,
+    togglePassengerView,
+    posePassenger,
+    get ridingId() { return ridingId },
+    get ridingName() { return ridingId ? remotes.get(ridingId)?.name || 'Friend' : '' },
     get status() { return status },
     get roomCode() { return roomCode },
     get playerId() { return playerId },

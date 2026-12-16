@@ -74,9 +74,10 @@ export async function start(qa){
     t+=dt;frame++
     const p=skies[settings.weather]
     if(weather!==settings.weather){weather=settings.weather;sky.select(weather);ground.wet.value=p.wet;full=true}
-    if(ui.mode==='play'){ui.stepLook(dt);game.tick(dt,t)}
+    if(ui.mode==='play'&&!mp.ridingId){ui.stepLook(dt);game.tick(dt,t)}
     game.pose(dt,t,p,ui.mode==='intro')
     mp.update(dt,t,p.night)
+    mp.posePassenger(camera,game.walk)
    wake.update(dt,game.car,world,p)
    exhaust.update(dt,game.car,p)
    brakes.update(dt,game.car,p)
