@@ -89,7 +89,7 @@ export async function start(qa){
    sky.update(pos,t,settings.ev,camera)
    const near=game.driving||game.distance()<235
    if(near)probe.sample(force||full,t,settings.quality)
-   car.root.visible=near
+   car.root.visible=!mp.localCarDespawned&&near
    ground.reflect(renderer,camera,car,settings.quality)
    renderer.shadowMap.needsUpdate=force||full||frame%2===0||settings.quality===2||game.driving
    compose(scene,camera,game,settings.quality,sky,t,car,settings.blur)

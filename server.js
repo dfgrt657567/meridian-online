@@ -180,6 +180,7 @@ wss.on('connection', (ws) => {
         hostId: client.id,
         weather: Number.isFinite(msg.weather) ? msg.weather : 0,
         players: new Map([[client.id, client]]),
+        parkedCars: new Map(),
       };
       rooms.set(code, room);
       client.room = code;
@@ -201,6 +202,7 @@ wss.on('connection', (ws) => {
             hostId: client.id,
             weather: 0,
             players: new Map(),
+            parkedCars: new Map(),
           };
           rooms.set('PUBLIC', room);
         } else {
@@ -229,6 +231,7 @@ wss.on('connection', (ws) => {
         hostId: room.hostId,
         weather: room.weather,
         players: existing,
+        parkedCars: [...room.parkedCars.values()],
       });
       broadcast(
         room,
@@ -277,6 +280,31 @@ wss.on('connection', (ws) => {
       const room = rooms.get(client.room);
       if (!room) return;
       broadcast(room, { type: 'horn', id: client.id }, client.id);
+    } else if (msg.type === 'spawn_car' && msg.car) {
+      if (!client.room) return;
+      const room = rooms.get(client.room);
+      if (!room) return;
+      const car = {
+        id: String(msg.car.id || '').slice(0, 32),
+        ownerId: client.id,
+        x: Number(msg.car.x) || 0,
+        y: Number(msg.car.y) || 0,
+        z: Number(msg.car.z) || 0,
+        yaw: Number(msg.car.yaw) || 0,
+        color: String(msg.car.color || '#235988').slice(0, 16),
+        lastUsed: Date.now(),
+      };
+      if (!car.id) return;
+      room.parkedCars.set(car.id, car);
+      broadcast(room, { type: 'spawn_car', car }, client.id);
+    } else if (msg.type === 'despawn_car' && msg.carId) {
+      if (!client.room) return;
+      const room = rooms.get(client.room);
+      if (!room) return;
+      const carId = String(msg.carId);
+      if (room.parkedCars.delete(carId)) {
+        broadcast(room, { type: 'despawn_car', carId }, client.id);
+      }
     }
   });
 
@@ -285,13 +313,22 @@ wss.on('connection', (ws) => {
   });
 });
 
-// Keepalive ping every 25s
+// Keepalive ping every 25s + 2-minute idle parked car cleanup
 setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.readyState !== 1) continue;
     ws.ping();
   }
-}, 25000);
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    for (const [carId, car] of room.parkedCars) {
+      if (now - car.lastUsed >= 120000) {
+        room.parkedCars.delete(carId);
+        broadcast(room, { type: 'despawn_car', carId });
+      }
+    }
+  }
+}, 10000);
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Meridian Online Server running at http://localhost:${PORT}`);

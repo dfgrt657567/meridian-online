@@ -44,7 +44,8 @@ export function hud(api){
   blurb()
   if(p==='root'){
    const init=mode==='intro'
-   const nameBox=mp?'<div class="mpQuickName"><label>Driver Name<input id="rootName" class="mpInput" maxlength="18" placeholder="Enter your name" value="'+mp.name.replace(/"/g,'&quot;')+'"></label></div>':''
+   const rootSwatches=mp?CAR_COLORS.map(c=>'<button type="button" class="mpSwatch'+(mp.color===c.hex?' active':'')+'" data-rcolor="'+c.hex+'" title="'+c.name+'" style="background:'+c.hex+'"></button>').join(''):''
+   const nameBox=mp?'<div class="mpQuickName"><label>Driver Name<input id="rootName" class="mpInput" maxlength="18" placeholder="Enter your name" value="'+mp.name.replace(/"/g,'&quot;')+'"></label><div class="mpSwatches" style="margin-top:8px">'+rootSwatches+'</div></div>':''
    panel.innerHTML='<div class="eyebrow"><i></i>KITANO &nbsp; / &nbsp; JAPAN</div><h1>MERIDIAN</h1><div class="sub">Free Drive</div>'+
      nameBox+
      (init?row('d1','Drive Now','auto',key('Enter'),'primary')+row('play','Walk Around','foot'):row('play','Resume','play',key('Enter'),'primary'))+
@@ -57,6 +58,12 @@ export function hud(api){
    if(rootName){
      rootName.oninput=()=>mp.setProfile(rootName.value,mp.color)
      rootName.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();command(init?'d1':'play')}}
+   }
+   for(const sw of panel.querySelectorAll('[data-rcolor]')){
+     sw.onclick=()=>{
+       mp.setProfile(rootName?rootName.value:mp.name,sw.dataset.rcolor)
+       for(const b of panel.querySelectorAll('[data-rcolor]'))b.classList.toggle('active',b===sw)
+     }
    }
   }else if(p==='climate'){
    panel.innerHTML=heading('ENVIRONMENT','Weather')+skies.map(({name},i)=>row('w'+i,name,i,s.weather===i?icon('check'):'',s.weather===i?'active':'')).join('')+
@@ -95,7 +102,7 @@ export function hud(api){
    if(codeEl)codeEl.onkeydown=e=>{if(e.key==='Enter')command('mpJoin')}
   }else if(p==='keys'){
    panel.innerHTML=heading('MERIDIAN','Controls')+[
-    ['W A S D','Move / Drive'],['Mouse','Look around'],['Shift','Sprint or Nitro'],['F','Enter / Exit BMW'],['C','Switch camera'],['Scroll','Camera distance'],['Space','Handbrake'],['L','Headlights'],['G','Horn (Online)'],['M','Map & Teleport'],['P','Weather'],['R','Distance to BMW'],['H','Hide HUD'],['Esc','Pause']
+    ['W A S D','Move / Drive'],['Mouse','Look around'],['Shift','Sprint or Nitro'],['F','Enter / Exit BMW'],['E','Ride in friend BMW'],['V','Spawn new BMW'],['C','Switch camera'],['Scroll','Camera distance'],['Space','Handbrake'],['L','Headlights'],['G','Horn (Online)'],['M','Map & Teleport'],['P','Weather'],['R','Distance to BMW'],['H','Hide HUD'],['Esc','Pause']
    ].map(([k,t])=>'<div class="keyrow">'+key(k)+t+'</div>').join('')
   }
  }
@@ -181,10 +188,10 @@ export function hud(api){
   if(hold<=0)note.classList.remove('up')
   set(area,icon('pin')+spot(g.position.x,g.position.z)+(mp?.roomCode?' &nbsp;·&nbsp; <span class="mpHudTag">'+(mp.players.length+1)+' ONLINE</span>':''))
   const nearFriend=!drive&&!mp?.ridingId?mp?.nearestFriend(g.walk.x,g.walk.z,5.5):null
-  set(action,mp?.ridingId?key('E')+' Exit '+mp.ridingName+"'s BMW":nearFriend?key('E')+' Ride with '+nearFriend.name:(!drive&&g.distance()<=4.05)?key('F')+' Enter BMW':drive&&Math.abs(g.car.speed)<1.8?key('F')+' Exit car':'')
+  set(action,mp?.ridingId?key('E')+' Exit '+mp.ridingName+"'s BMW":nearFriend?key('E')+' Ride with '+nearFriend.name:(!drive&&!mp?.localCarDespawned&&g.distance()<=4.05)?key('F')+' Enter BMW':drive&&Math.abs(g.car.speed)<1.8?key('F')+' Exit car':'')
   set(read,drive?'<b>'+Math.round(Math.abs(g.car.speed)*3.6)+'</b> km/h &nbsp; '+(g.car.speed<-.15?'R':Math.abs(g.car.speed)<.2?'P':'D'+g.car.gear)+
    '<span class="charge'+(g.car.boosting?' active':'')+'"><i style="width:'+Math.round(g.car.nitro*100)+'%"></i></span><small>'+(document.documentElement.classList.contains('touch-play')?'':'SHIFT &nbsp; ')+'NITRO &nbsp; '+Math.round(g.car.nitro*100)+'%</small>':'')
-  set(get('hint'),mp?.ridingId?key('C')+' Camera '+key('E')+' Exit Car '+key('M')+' Map '+key('Esc')+' Menu':drive?key('Shift')+' Nitro '+key('C')+' Camera '+key('L')+' Lights '+key('G')+' Horn '+key('M')+' Map '+key('Esc')+' Menu':key('WASD')+' Move '+key('Shift')+' Sprint '+key('M')+' Map '+key('Esc')+' Menu')
+  set(get('hint'),mp?.ridingId?key('C')+' Camera '+key('E')+' Exit Car '+key('M')+' Map '+key('Esc')+' Menu':drive?key('Shift')+' Nitro '+key('C')+' Camera '+key('L')+' Lights '+key('G')+' Horn '+key('M')+' Map '+key('Esc')+' Menu':key('WASD')+' Move '+key('Shift')+' Sprint '+key('V')+' Spawn Car '+key('M')+' Map '+key('Esc')+' Menu')
   get('hint').style.opacity=(now<11||drive&&Math.abs(g.car.speed)<4)?1:0
  }
  app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)command(b.dataset.act)})
@@ -199,6 +206,7 @@ export function hud(api){
      return
    }
    if(k==='KeyG'){mp?.sendHorn();return}
+   if(k==='KeyV'){if(!mp?.ridingId)mp?.spawnCar(W);return}
    if(k==='KeyE'){
      if(mp?.ridingId){mp.stopRiding(g.walk);return}
      if(!g.driving){const f=mp?.nearestFriend(g.walk.x,g.walk.z,5.5);if(f){mp.startRiding(f.id);return}}

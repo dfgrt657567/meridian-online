@@ -80,6 +80,9 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
   let pendingAction = null
   let ridingId = null
   let passengerInside = true
+  let localCarIdle = 0
+  let localCarDespawned = false
+  let carSeq = 1
   const passPos = new T.Vector3()
   const passLook = new T.Vector3()
 
@@ -95,7 +98,8 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
   let myColor = saved.color || CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)].hex
   car.setColor(myColor)
 
-  const remotes = new Map() // id -> { id, name, color, bmw, tag, cur, target, ready }
+  const remotes = new Map() // id -> { id, name, color, bmw, tag, cur, target, ready, idleTime }
+  const parkedCars = new Map() // carId -> { id, x, y, z, yaw, color, bmw, createdAt }
 
   function saveProfile() {
     try {
@@ -116,6 +120,7 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
       bmw: null,
       tag: null,
       ready: false,
+      idleTime: 0,
       cur: {
         x: info.state?.x ?? 16,
         y: info.state?.y ?? 0,
@@ -168,6 +173,76 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     for (const id of [...remotes.keys()]) removeRemote(id)
   }
 
+  function addParkedCar(info) {
+    if (!info || !info.id || parkedCars.has(info.id)) return
+    const item = {
+      id: info.id,
+      x: info.x || 0,
+      y: info.y || 0,
+      z: info.z || 0,
+      yaw: info.yaw || 0,
+      color: info.color || '#235988',
+      bmw: null,
+      createdAt: info.lastUsed || Date.now(),
+    }
+    parkedCars.set(info.id, item)
+    createBMW(scene).then((bmw) => {
+      if (!parkedCars.has(info.id)) {
+        scene.remove(bmw.root)
+        return
+      }
+      bmw.setColor(item.color)
+      bmw.root.position.set(item.x, item.y, item.z)
+      bmw.root.rotation.order = 'YXZ'
+      bmw.root.rotation.set(0, item.yaw, 0)
+      item.bmw = bmw
+    }).catch(() => {})
+  }
+
+  function removeParkedCar(carId) {
+    const item = parkedCars.get(carId)
+    if (!item) return
+    if (item.bmw) scene.remove(item.bmw.root)
+    parkedCars.delete(carId)
+  }
+
+  function clearParkedCars() {
+    for (const id of [...parkedCars.keys()]) removeParkedCar(id)
+  }
+
+  function spawnCar(world) {
+    if (game.driving) {
+      notice('Exit your current BMW first (Press F)')
+      return false
+    }
+    if (!localCarDespawned) {
+      const oldId = (playerId || 'loc') + '-c' + (carSeq++)
+      const oldCar = {
+        id: oldId,
+        x: car.root.position.x,
+        y: car.root.position.y,
+        z: car.root.position.z,
+        yaw: game.car.yaw,
+        color: myColor,
+        lastUsed: Date.now(),
+      }
+      addParkedCar(oldCar)
+      send({ type: 'spawn_car', car: oldCar })
+    }
+    const w = game.walk
+    const nx = w.x - 4.3 * Math.sin(w.yaw)
+    const nz = w.z - 4.3 * Math.cos(w.yaw)
+    const ny = world ? world.floor(nx, nz) : car.root.position.y
+    Object.assign(game.car, { x: nx, z: nz, yaw: w.yaw, speed: 0, steer: 0, gas: 0, slip: 0, braking: false, engine: false })
+    car.root.position.set(nx, ny, nz)
+    car.root.rotation.set(0, w.yaw, 0)
+    car.setColor(myColor)
+    localCarDespawned = false
+    localCarIdle = 0
+    notice('Spawned new BMW M8 (Auto-despawns after 2m idle)')
+    return true
+  }
+
   function connect(onOpenAction = null) {
     if (onOpenAction) pendingAction = onOpenAction
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
@@ -211,10 +286,12 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
       }
       if (msg.type === 'joined') {
         clearRemotes()
+        clearParkedCars()
         roomCode = msg.code
         playerId = msg.id
         hostId = msg.hostId
         for (const p of msg.players || []) spawnRemote(p)
+        for (const c of msg.parkedCars || []) addParkedCar(c)
         if (typeof msg.weather === 'number' && msg.weather !== settings.weather && onWeather) {
           onWeather(msg.weather)
         }
@@ -271,6 +348,10 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
         if (onChat) onChat(msg.name, msg.text)
       } else if (msg.type === 'horn') {
         playHornBeep()
+      } else if (msg.type === 'spawn_car') {
+        addParkedCar(msg.car)
+      } else if (msg.type === 'despawn_car') {
+        removeParkedCar(msg.carId)
       } else if (msg.type === 'error') {
         notice(msg.message || 'Online error')
       }
@@ -429,6 +510,27 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
   }
 
   function update(dt, time, night) {
+    // Local parked car 2-minute idle auto-despawn
+    if (game.driving) {
+      localCarIdle = 0
+      localCarDespawned = false
+    } else if (!localCarDespawned) {
+      localCarIdle += dt
+      if (localCarIdle >= 120) {
+        localCarDespawned = true
+        notice('Parked BMW disappeared after 2 min idle (Press V to spawn)')
+      }
+    }
+
+    // Local spawned parked cars 2-minute cleanup
+    const nowMs = Date.now()
+    for (const [cid, item] of parkedCars) {
+      if (nowMs - item.createdAt >= 120000) {
+        removeParkedCar(cid)
+        send({ type: 'despawn_car', carId: cid })
+      }
+    }
+
     if (!roomCode) return
 
     // Broadcast local state at ~20 Hz
@@ -480,7 +582,10 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
 
       if (entry.ready && entry.bmw) {
         const isPassenger = ridingId === entry.id
-        if (entry.tag) entry.tag.sprite.visible = !isPassenger
+        const inUse = t.driving || isPassenger
+        entry.idleTime = inUse ? 0 : entry.idleTime + dt
+        entry.bmw.root.visible = entry.idleTime < 120
+        if (entry.tag) entry.tag.sprite.visible = !isPassenger && entry.bmw.root.visible
         entry.bmw.root.position.set(c.x, c.y, c.z)
         entry.bmw.root.rotation.order = 'YXZ'
         entry.bmw.root.rotation.set(c.pitch, c.yaw, c.roll)
@@ -514,6 +619,8 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     stopRiding,
     togglePassengerView,
     posePassenger,
+    spawnCar,
+    get localCarDespawned() { return localCarDespawned },
     get ridingId() { return ridingId },
     get ridingName() { return ridingId ? remotes.get(ridingId)?.name || 'Friend' : '' },
     get status() { return status },
