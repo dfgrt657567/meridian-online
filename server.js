@@ -330,6 +330,14 @@ setInterval(() => {
   }
 }, 10000);
 
+// Auto-change weather every 5 minutes (300,000 ms) for all players
+setInterval(() => {
+  for (const room of rooms.values()) {
+    room.weather = (room.weather + 1) % 6;
+    broadcast(room, { type: 'weather', weather: room.weather, by: 'Auto Weather' });
+  }
+}, 5 * 60 * 1000);
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Meridian Online Server running at http://localhost:${PORT}`);
 });
