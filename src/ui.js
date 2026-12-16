@@ -31,7 +31,7 @@ export function hud(api){
  let releasedAt=-1000
  let mode='intro',page='root',hide=false,hold=0,now=0,dirty=true
  const isHost=false
- app.innerHTML='<div id="menu"><div id="brand">'+'<a href=credits.html target=_blank rel=noopener>'+svgLogo+' MORAX</a></div><div id="panel"></div><div id="edition">MERIDIAN &nbsp; / &nbsp; 01.21</div><div id="meta"></div></div><div id="hud" hidden><div id="area"></div><div id="readout"></div><div id="action"></div><div id="hint"></div></div><div id="fps"></div><div id="note"></div>'
+ app.innerHTML='<div id="menu"><div id="brand"><span>'+svgLogo+' MADE BY TANU</span></div><div id="panel"></div><div id="edition">MERIDIAN &nbsp; / &nbsp; MADE BY TANU</div><div id="meta"></div></div><div id="hud" hidden><div id="area"></div><div id="readout"></div><div id="action"></div><div id="hint"></div></div><div id="fps"></div><div id="note"></div>'
  const panel=get('panel'),menu=get('menu'),info=get('hud'),note=get('note'),area=get('area'),action=get('action'),read=get('readout')
  const blurb=()=>get('meta').innerHTML='<b>BMW M8</b><span>COMPETITION &nbsp; / &nbsp; WIDEBODY</span>'
  const save=()=>{if(api.qa)return;try{localStorage.setItem('meridian1',JSON.stringify(s))}catch{}}

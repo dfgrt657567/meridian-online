@@ -276,7 +276,7 @@ function rearPlate(mount){
   a.strokeStyle='#9eacab';a.lineWidth=5;a.strokeRect(8,8,624,296)
   a.fillStyle='#173029';a.textAlign='center'
   a.font='600 55px "Yu Gothic",Arial';a.fillText('品川 ３０１',320,73)
-  a.font='bold 139px Arial';a.fillText('MORAX',323,240,551)
+  a.font='bold 139px Arial';a.fillText('TANU',323,240,551)
   for(const x of [138,502])for(const y of [28,278]){
     a.beginPath();a.fillStyle='#4a5052';a.arc(x,y,9,0,Math.PI*2);a.fill()
     a.fillStyle='#938e80';a.fillRect(x-5,y-1,10,2)
