@@ -53,6 +53,7 @@ if(qa)console.error=(...args)=>fail('ERR '+args.join(' '))
 {
   const origFetch=window.fetch.bind(window),q=[],CHUNK=524288
   const isRemote=/(?:serveousercontent\.com|loca\.lt|lhr\.life)$/i.test(location.hostname)
+  const maxConc=isRemote?3:16
   let active=0
   const fetchRetry=async(url,init)=>{
     for(let i=0;i<4;i++){
@@ -84,7 +85,7 @@ if(qa)console.error=(...args)=>fail('ERR '+args.join(' '))
     return new Response(new Blob(parts),{status:200,statusText:'OK',headers})
   }
   const pump=()=>{
-    while(active<3&&q.length){
+    while(active<maxConc&&q.length){
       const {args,resolve,reject}=q.shift();active++
       const url=typeof args[0]==='string'?args[0]:args[0]?.href||args[0]?.url||''
       const useChunks=isRemote&&url.includes('/assets/')&&(!args[1]?.method||args[1].method==='GET')

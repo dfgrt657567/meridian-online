@@ -1,6 +1,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 8000;
@@ -72,6 +73,17 @@ const server = http.createServer((req, res) => {
         fs.createReadStream(filePath, { start, end }).pipe(res);
         return;
       }
+    }
+    const canGzip = !range && /\bgzip\b/i.test(req.headers['accept-encoding'] || '') &&
+      ['.html', '.js', '.mjs', '.css', '.hdr', '.tree', '.txt', '.svg', '.json'].includes(ext);
+    if (canGzip) {
+      res.writeHead(200, {
+        ...commonHeaders,
+        'Content-Encoding': 'gzip',
+        'Vary': 'Accept-Encoding',
+      });
+      fs.createReadStream(filePath).pipe(zlib.createGzip({ level: 6 })).pipe(res);
+      return;
     }
     res.writeHead(200, {
       ...commonHeaders,
