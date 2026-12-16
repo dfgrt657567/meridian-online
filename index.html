@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>Meridian · Kitano Free Drive — MORAX</title>
+<meta name="description" content="Drive a BMW M8 through the streets of Kitano and Kasumi Valley. Hit nitro, switch weather, and choose your route in this Three.js browser driving game.">
+<meta name="theme-color" content="#08141d">
+<meta property="og:title" content="Meridian — Kitano Drive">
+<meta property="og:description" content="Drive a BMW M8 through Kitano. Explore seven locations in a free Three.js driving game by MORAX.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MORAX">
+<meta property="og:url" content="https://meridian-drive.basicdough1.chatgpt.site/">
+<meta property="og:image" content="https://meridian-drive.basicdough1.chatgpt.site/meridian.jpg">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:image:alt" content="BMW M8 on the road in Kitano">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Meridian — Kitano Drive">
+<meta name="twitter:description" content="Drive through the hills and city of Kitano. Play for free in your browser.">
+<meta name="twitter:image" content="https://meridian-drive.basicdough1.chatgpt.site/meridian.jpg">
+<link rel="icon" href="tools/Meridian.ico">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="touch.css">
+<script type="importmap">
+{"imports":{"three":"./vendor/package/build/three.module.js","three/addons/":"./vendor/package/examples/jsm/"}}
+</script>
+</head>
+<body style="margin:0;background:#111315;color:white">
+<canvas id="world" style="width:100vw;height:100vh;display:block"></canvas>
+<div id="app"><div class="load"><strong>MERIDIAN</strong><b></b><span id="stage">LOADING VALLEY</span></div></div>
+<section id="failure" hidden role="alert" style="position:fixed;inset:0;z-index:1000;background:#111315;padding:8vh 7vw;overflow:auto;user-select:text;font:17px/1.5 'Segoe UI',sans-serif">
+  <h2>Meridian · Failed to launch game</h2>
+  <p>Open this link in Chrome or Safari with WebGL 2 and hardware acceleration enabled. Check your connection and refresh the page.</p>
+  <pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+</section>
+<script type="module">
+const host=null
+const qa=false
+const failure=document.getElementById('failure')
+const report=console.error.bind(console)
+function fail(error){
+  if(!failure.hidden)return
+  const detail=String(error?.stack||error?.message||error).slice(0,8192)
+  failure.querySelector('pre').textContent=detail
+  failure.hidden=false
+  report(error)
+  host?.postMessage('fatal:'+detail)
+}
+window.addEventListener('error',e=>fail(e.error||e.message+' '+e.filename+':'+e.lineno))
+window.addEventListener('unhandledrejection',e=>fail(e.reason))
+if(qa)console.error=(...args)=>fail('ERR '+args.join(' '))
+{
+  const origFetch=window.fetch.bind(window),q=[],CHUNK=524288
+  const isRemote=/(?:serveousercontent\.com|loca\.lt|lhr\.life)$/i.test(location.hostname)
+  let active=0
+  const fetchRetry=async(url,init)=>{
+    for(let i=0;i<4;i++){
+      try{
+        const res=await origFetch(url,init)
+        if(res.status===502||res.status===503){await new Promise(r=>setTimeout(r,400*(i+1)));continue}
+        return res
+      }catch(err){
+        if(i===3)throw err
+        await new Promise(r=>setTimeout(r,400*(i+1)))
+      }
+    }
+  }
+  const fetchChunked=async(url,init)=>{
+    const first=await fetchRetry(url,{...init,headers:{...(init?.headers||{}),Range:`bytes=0-${CHUNK-1}`}})
+    if(first.status!==206)return first
+    const cr=first.headers.get('content-range')||''
+    const m=/bytes \d+-(\d+)\/(\d+)/.exec(cr)
+    if(!m)return first
+    const end=Number(m[1]),total=Number(m[2])
+    const parts=[await first.arrayBuffer()]
+    for(let off=end+1;off<total;off+=CHUNK){
+      const hi=Math.min(off+CHUNK-1,total-1)
+      const r=await fetchRetry(url,{...init,headers:{...(init?.headers||{}),Range:`bytes=${off}-${hi}`}})
+      parts.push(await r.arrayBuffer())
+    }
+    const headers=new Headers(first.headers)
+    headers.delete('content-range');headers.set('content-length',String(total))
+    return new Response(new Blob(parts),{status:200,statusText:'OK',headers})
+  }
+  const pump=()=>{
+    while(active<3&&q.length){
+      const {args,resolve,reject}=q.shift();active++
+      const url=typeof args[0]==='string'?args[0]:args[0]?.href||args[0]?.url||''
+      const useChunks=isRemote&&url.includes('/assets/')&&(!args[1]?.method||args[1].method==='GET')
+      ;(useChunks?fetchChunked(args[0],args[1]):fetchRetry(...args)).then(resolve,reject).finally(()=>{active--;pump()})
+    }
+  }
+  window.fetch=(...args)=>new Promise((resolve,reject)=>{q.push({args,resolve,reject});pump()})
+}
+try{
+  const game=await import('./src/game.js')
+  await game.start(qa)
+  if(!qa&&failure.hidden)host?.postMessage('ready')
+}catch(error){fail(error)}
+</script>
+</body>
+</html>

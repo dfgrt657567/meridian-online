@@ -1,0 +1,436 @@
+import * as T from 'three'
+import { createBMW } from './bmw.js'
+import { angle } from './atlas.js'
+
+export const CAR_COLORS = [
+  { name: 'BMW Blue', hex: '#235988' },
+  { name: 'Crimson', hex: '#a82020' },
+  { name: 'Emerald', hex: '#1d6b4b' },
+  { name: 'Sunset Gold', hex: '#c78a1e' },
+  { name: 'Obsidian', hex: '#1e2229' },
+  { name: 'Pearl White', hex: '#d8dde3' },
+  { name: 'Violet', hex: '#5f2d82' },
+]
+
+function makeNameTag(name, color) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  ctx.clearRect(0, 0, 512, 128)
+
+  ctx.font = '700 40px Barlow, Segoe UI, sans-serif'
+  const textWidth = Math.min(440, ctx.measureText(name).width)
+  const boxW = textWidth + 56
+  const boxX = (512 - boxW) / 2
+
+  ctx.fillStyle = 'rgba(10, 16, 22, 0.78)'
+  ctx.beginPath()
+  ctx.roundRect(boxX, 24, boxW, 74, 18)
+  ctx.fill()
+
+  ctx.strokeStyle = color || '#6cccf6'
+  ctx.lineWidth = 4
+  ctx.stroke()
+
+  ctx.fillStyle = '#f4f7fa'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(name, 256, 62, 430)
+
+  const tex = new T.CanvasTexture(canvas)
+  tex.colorSpace = T.SRGBColorSpace
+  const mat = new T.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false })
+  const sprite = new T.Sprite(mat)
+  sprite.scale.set(4.6, 1.15, 1)
+  sprite.position.set(0, 2.35, 0)
+  return { sprite, tex, mat }
+}
+
+function playHornBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = playHornBeep.ctx || (playHornBeep.ctx = new AudioCtx())
+    if (ctx.state === 'suspended') ctx.resume()
+    const now = ctx.currentTime
+    for (const freq of [392, 493.88]) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(freq, now)
+      gain.gain.setValueAtTime(0.001, now)
+      gain.gain.exponentialRampToValueAtTime(0.07, now + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now)
+      osc.stop(now + 0.3)
+    }
+  } catch {}
+}
+
+export function createMultiplayer({ scene, game, car, settings, notice, onChange, onWeather, onChat }) {
+  let ws = null
+  let status = 'disconnected' // disconnected | connecting | connected
+  let roomCode = null
+  let playerId = null
+  let hostId = null
+  let sendTimer = 0
+  let pendingAction = null
+
+  const saved = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('meridian_mp') || '{}')
+    } catch {
+      return {}
+    }
+  })()
+
+  let myName = String(saved.name || 'Driver-' + Math.floor(100 + Math.random() * 900)).slice(0, 18)
+  let myColor = saved.color || CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)].hex
+  car.setColor(myColor)
+
+  const remotes = new Map() // id -> { id, name, color, bmw, tag, cur, target, ready }
+
+  function saveProfile() {
+    try {
+      localStorage.setItem('meridian_mp', JSON.stringify({ name: myName, color: myColor }))
+    } catch {}
+  }
+
+  function notifyChange() {
+    if (onChange) onChange()
+  }
+
+  function spawnRemote(info) {
+    if (remotes.has(info.id)) return
+    const entry = {
+      id: info.id,
+      name: info.name || 'Driver',
+      color: info.color || '#c9342b',
+      bmw: null,
+      tag: null,
+      ready: false,
+      cur: {
+        x: info.state?.x ?? 16,
+        y: info.state?.y ?? 0,
+        z: info.state?.z ?? 1100,
+        yaw: info.state?.yaw ?? Math.PI / 2,
+        pitch: info.state?.pitch ?? 0,
+        roll: info.state?.roll ?? 0,
+        speed: info.state?.speed ?? 0,
+        steer: info.state?.steer ?? 0,
+        braking: !!info.state?.braking,
+        lights: !!info.state?.lights,
+        nitro: info.state?.nitro ?? 0,
+        driving: info.state?.driving ?? true,
+      },
+      target: null,
+    }
+    entry.target = { ...entry.cur }
+    remotes.set(info.id, entry)
+
+    createBMW(scene).then((bmw) => {
+      if (!remotes.has(info.id)) {
+        scene.remove(bmw.root)
+        return
+      }
+      bmw.setColor(entry.color)
+      const tag = makeNameTag(entry.name, entry.color)
+      bmw.root.add(tag.sprite)
+      bmw.root.position.set(entry.cur.x, entry.cur.y, entry.cur.z)
+      bmw.root.rotation.order = 'YXZ'
+      bmw.root.rotation.set(entry.cur.pitch, entry.cur.yaw, entry.cur.roll)
+      entry.bmw = bmw
+      entry.tag = tag
+      entry.ready = true
+    }).catch(() => {})
+  }
+
+  function removeRemote(id) {
+    const entry = remotes.get(id)
+    if (!entry) return
+    if (entry.bmw) scene.remove(entry.bmw.root)
+    if (entry.tag) {
+      entry.tag.tex.dispose()
+      entry.tag.mat.dispose()
+    }
+    remotes.delete(id)
+  }
+
+  function clearRemotes() {
+    for (const id of [...remotes.keys()]) removeRemote(id)
+  }
+
+  function connect(onOpenAction = null) {
+    if (onOpenAction) pendingAction = onOpenAction
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      if (ws.readyState === WebSocket.OPEN && pendingAction) {
+        const fn = pendingAction
+        pendingAction = null
+        fn()
+      }
+      return
+    }
+
+    const proto = location.protocol === 'https:' ? 'wss://' : 'ws://'
+    status = 'connecting'
+    notifyChange()
+
+    try {
+      ws = new WebSocket(proto + location.host)
+    } catch {
+      status = 'disconnected'
+      notice('Online server unavailable')
+      notifyChange()
+      return
+    }
+
+    ws.onopen = () => {
+      status = 'connected'
+      if (pendingAction) {
+        const fn = pendingAction
+        pendingAction = null
+        fn()
+      }
+      notifyChange()
+    }
+
+    ws.onmessage = (ev) => {
+      let msg
+      try {
+        msg = JSON.parse(ev.data)
+      } catch {
+        return
+      }
+      if (msg.type === 'joined') {
+        clearRemotes()
+        roomCode = msg.code
+        playerId = msg.id
+        hostId = msg.hostId
+        for (const p of msg.players || []) spawnRemote(p)
+        if (typeof msg.weather === 'number' && msg.weather !== settings.weather && onWeather) {
+          onWeather(msg.weather)
+        }
+        if (roomCode === 'PUBLIC') {
+          notice('Connected to Global Server (' + ((msg.players?.length || 0) + 1) + ' online)')
+        } else {
+          notice('Room ' + roomCode + ' connected')
+        }
+        notifyChange()
+      } else if (msg.type === 'left') {
+        clearRemotes()
+        roomCode = null
+        playerId = null
+        hostId = null
+        notifyChange()
+      } else if (msg.type === 'player_join') {
+        spawnRemote(msg.player)
+        notice((msg.player?.name || 'Friend') + ' joined!')
+        notifyChange()
+      } else if (msg.type === 'player_leave') {
+        const old = remotes.get(msg.id)
+        if (old) notice(old.name + ' left')
+        removeRemote(msg.id)
+        hostId = msg.hostId || hostId
+        notifyChange()
+      } else if (msg.type === 'state') {
+        const entry = remotes.get(msg.id)
+        if (entry && msg.state) {
+          Object.assign(entry.target, msg.state)
+        }
+      } else if (msg.type === 'profile') {
+        const entry = remotes.get(msg.id)
+        if (entry) {
+          entry.name = msg.name || entry.name
+          entry.color = msg.color || entry.color
+          if (entry.bmw) {
+            entry.bmw.setColor(entry.color)
+            if (entry.tag) {
+              entry.bmw.root.remove(entry.tag.sprite)
+              entry.tag.tex.dispose()
+              entry.tag.mat.dispose()
+            }
+            entry.tag = makeNameTag(entry.name, entry.color)
+            entry.bmw.root.add(entry.tag.sprite)
+          }
+          notifyChange()
+        }
+      } else if (msg.type === 'weather') {
+        if (typeof msg.weather === 'number' && onWeather) {
+          onWeather(msg.weather)
+          notice((msg.by || 'Friend') + ' changed weather')
+        }
+      } else if (msg.type === 'chat') {
+        if (onChat) onChat(msg.name, msg.text)
+      } else if (msg.type === 'horn') {
+        playHornBeep()
+      } else if (msg.type === 'error') {
+        notice(msg.message || 'Online error')
+      }
+    }
+
+    ws.onclose = () => {
+      status = 'disconnected'
+      clearRemotes()
+      const prevRoom = roomCode || 'PUBLIC'
+      roomCode = null
+      notifyChange()
+      setTimeout(() => {
+        if (status === 'disconnected') joinRoom(prevRoom)
+      }, 2500)
+    }
+
+    ws.onerror = () => {
+      status = 'disconnected'
+      notifyChange()
+    }
+  }
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(obj))
+    }
+  }
+
+  function createRoom() {
+    connect(() => send({ type: 'create', name: myName, color: myColor, weather: settings.weather }))
+  }
+
+  function joinRoom(code) {
+    const clean = String(code || '').trim().toUpperCase()
+    if (!clean) {
+      notice('Enter a room code')
+      return
+    }
+    connect(() => send({ type: 'join', code: clean, name: myName, color: myColor }))
+  }
+
+  function leaveRoom() {
+    send({ type: 'leave' })
+    clearRemotes()
+    roomCode = null
+    notifyChange()
+  }
+
+  function setProfile(name, color) {
+    if (typeof name === 'string' && name.trim()) myName = name.trim().slice(0, 18)
+    if (typeof color === 'string') {
+      myColor = color
+      car.setColor(myColor)
+    }
+    saveProfile()
+    send({ type: 'profile', name: myName, color: myColor })
+    notifyChange()
+  }
+
+  function sendWeather(weatherIndex) {
+    if (roomCode) send({ type: 'weather', weather: weatherIndex })
+  }
+
+  function sendChat(text) {
+    if (roomCode && text.trim()) send({ type: 'chat', text: text.trim() })
+  }
+
+  function sendHorn() {
+    playHornBeep()
+    if (roomCode) send({ type: 'horn' })
+  }
+
+  function update(dt, time, night) {
+    if (!roomCode) return
+
+    // Broadcast local state at ~20 Hz
+    sendTimer += dt
+    if (sendTimer >= 0.05) {
+      sendTimer = 0
+      const p = car.root.position
+      const r = car.root.rotation
+      const c = game.car
+      send({
+        type: 'state',
+        state: {
+          x: +p.x.toFixed(3),
+          y: +p.y.toFixed(3),
+          z: +p.z.toFixed(3),
+          yaw: +r.y.toFixed(4),
+          pitch: +r.x.toFixed(4),
+          roll: +r.z.toFixed(4),
+          speed: +c.speed.toFixed(2),
+          steer: +c.steer.toFixed(3),
+          braking: !!c.braking,
+          lights: c.lights ?? night > 0.22,
+          nitro: +(c.nitroActive || 0).toFixed(2),
+          driving: !!game.driving,
+        },
+      })
+    }
+
+    // Dead-reckoning + 60 FPS smooth interpolation for remote cars
+    const k = 1 - Math.exp(-12 * dt)
+    for (const entry of remotes.values()) {
+      const c = entry.cur
+      const t = entry.target
+      if (t.driving && Math.abs(t.speed) > 0.2) {
+        t.x += Math.sin(t.yaw) * t.speed * dt
+        t.z += Math.cos(t.yaw) * t.speed * dt
+      }
+      c.x += (t.x - c.x) * k
+      c.y += (t.y - c.y) * k
+      c.z += (t.z - c.z) * k
+      c.yaw += angle(c.yaw, t.yaw) * k
+      c.pitch += (t.pitch - c.pitch) * k
+      c.roll += (t.roll - c.roll) * k
+      c.speed += (t.speed - c.speed) * k
+      c.steer += (t.steer - c.steer) * k
+      c.braking = t.braking
+      c.lights = t.lights
+      c.nitro = t.nitro
+
+      if (entry.ready && entry.bmw) {
+        entry.bmw.root.position.set(c.x, c.y, c.z)
+        entry.bmw.root.rotation.order = 'YXZ'
+        entry.bmw.root.rotation.set(c.pitch, c.yaw, c.roll)
+        entry.bmw.update(dt, {
+          speed: c.speed,
+          steer: c.steer,
+          braking: c.braking,
+          lights: c.lights,
+          inside: false,
+          time,
+        })
+      }
+    }
+  }
+
+  // Auto-join the global server immediately when opening the link (or ?room=XXXX if specified)
+  const urlRoom = new URLSearchParams(location.search).get('room')
+  setTimeout(() => joinRoom(urlRoom || 'PUBLIC'), 300)
+
+  return {
+    createRoom,
+    joinRoom,
+    leaveRoom,
+    setProfile,
+    sendWeather,
+    sendChat,
+    sendHorn,
+    update,
+    get status() { return status },
+    get roomCode() { return roomCode },
+    get playerId() { return playerId },
+    get isHost() { return !!roomCode && hostId === playerId },
+    get name() { return myName },
+    get color() { return myColor },
+    get players() {
+      return [...remotes.values()].map((e) => ({
+        id: e.id,
+        name: e.name,
+        color: e.color,
+        x: e.cur.x,
+        z: e.cur.z,
+      }))
+    },
+  }
+}
