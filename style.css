@@ -119,3 +119,15 @@ kbd{font:600 .72rem/1.05 'Segoe UI';display:inline-block;padding:.28rem .46rem;b
 .mpHudTag{color:#6cccf6;font-weight:700;letter-spacing:.06em}
 .mpQuickName{margin:6px 0 10px}
 .mpQuickName label{display:flex;flex-direction:column;gap:5px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.65)}
+.mpTwoCol{display:grid;grid-template-columns:1.3fr .9fr;gap:8px}
+.mpNeons{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.mpNeonBtn{padding:5px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#dfe8f0;font:600 12px/1 Barlow,sans-serif;cursor:pointer}
+.mpNeonBtn.active{border-color:#00e5ff;background:rgba(0,229,255,.2);color:#fff}
+.mpTpBtn{margin-left:auto;padding:3px 9px;border-radius:5px;border:1px solid rgba(108,204,246,.5);background:rgba(35,89,136,.45);color:#fff;font:600 11px/1.1 Barlow,sans-serif;cursor:pointer}
+.mpTpBtn:hover{background:#235988}
+.mpRaceRow{display:flex;gap:8px;align-items:center}
+.mpRaceRow select{flex:1}
+.mpRecords{display:flex;flex-direction:column;gap:4px;font-size:12px;color:rgba(255,255,255,.72);padding:6px 8px;border-radius:6px;background:rgba(0,0,0,.22)}
+.mpRecords b{color:#6cccf6}
+#chatBar{position:fixed;left:22px;bottom:86px;z-index:40;width:min(360px,82vw)}
+#chatInput{width:100%;padding:10px 14px;border-radius:10px;border:1px solid rgba(108,204,246,.65);background:rgba(8,14,20,.88);color:#fff;font:600 14px/1.2 Barlow,sans-serif;outline:none;box-shadow:0 8px 24px rgba(0,0,0,.45)}

@@ -272,18 +272,23 @@ function wheels(mount,get){
 
 function rearPlate(mount){
   const [map,a]=canvas(640,312)
-  a.fillStyle='#e2e5e2';a.fillRect(0,0,640,312)
-  a.strokeStyle='#9eacab';a.lineWidth=5;a.strokeRect(8,8,624,296)
-  a.fillStyle='#173029';a.textAlign='center'
-  a.font='600 55px "Yu Gothic",Arial';a.fillText('品川 ３０１',320,73)
-  a.font='bold 139px Arial';a.fillText('TANU',323,240,551)
-  for(const x of [138,502])for(const y of [28,278]){
-    a.beginPath();a.fillStyle='#4a5052';a.arc(x,y,9,0,Math.PI*2);a.fill()
-    a.fillStyle='#938e80';a.fillRect(x-5,y-1,10,2)
+  function drawPlate(text){
+    const label=String(text||'TANU').trim().toUpperCase().slice(0,8)||'TANU'
+    a.fillStyle='#e2e5e2';a.fillRect(0,0,640,312)
+    a.strokeStyle='#9eacab';a.lineWidth=5;a.strokeRect(8,8,624,296)
+    a.fillStyle='#173029';a.textAlign='center'
+    a.font='600 55px "Yu Gothic",Arial';a.fillText('品川 ３０１',320,73)
+    a.font='bold 139px Arial';a.fillText(label,323,240,551)
+    for(const x of [138,502])for(const y of [28,278]){
+      a.beginPath();a.fillStyle='#4a5052';a.arc(x,y,9,0,Math.PI*2);a.fill()
+      a.fillStyle='#938e80';a.fillRect(x-5,y-1,10,2)
+    }
+    map.needsUpdate=true
   }
+  drawPlate('TANU')
   const plate=mesh(mount,new T.PlaneGeometry(.3,.145),paint(0xffffff,.29,.11,{map,emissiveMap:map,emissive:0x1f252a}),0,.477,2.3187)
   plate.rotation.x=-.244;plate.receiveShadow=true
-  return plate.material
+  return {material:plate.material,setText:drawPlate}
 }
 
 function cockpit(mount,get,probe){
@@ -372,7 +377,7 @@ function lampPool(mount,front){
 }
 
 function lamps(mount,get,probe){
-  const plate=rearPlate(mount),frontPool=lampPool(mount,true),tailPool=lampPool(mount,false)
+  const plateRig=rearPlate(mount),plate=plateRig.material,frontPool=lampPool(mount,true),tailPool=lampPool(mount,false)
   const white=get(16).material,tail=get(15).material
   const optic=get(13),clear=optic.material
   const smoked=surface(paint(0x58030b,.126,.14,{transparent:true,opacity:.32,emissive:0xff0704,
@@ -404,7 +409,20 @@ function lamps(mount,get,probe){
   }
   const beam=at(mount,new T.SpotLight(0xe2efff,0,58,.475,.67,1.42),0,.549,-2.32)
   beam.target=at(mount,new T.Object3D(),0,-.58,-20)
-  return state=>{
+  const [glowMap,ga]=canvas(128,128)
+  const grad=ga.createRadialGradient(64,64,8,64,64,62)
+  grad.addColorStop(0,'rgba(255,255,255,0.85)');grad.addColorStop(0.5,'rgba(255,255,255,0.38)');grad.addColorStop(1,'rgba(255,255,255,0)')
+  ga.fillStyle=grad;ga.fillRect(0,0,128,128)
+  const neonMat=new T.MeshBasicMaterial({map:glowMap,color:0x00e5ff,transparent:true,opacity:.55,toneMapped:false,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-1})
+  const neonMesh=mesh(mount,new T.PlaneGeometry(2.65,5.3),neonMat,0,-.019,0)
+  neonMesh.rotation.x=-Math.PI/2;neonMesh.renderOrder=-1;neonMesh.visible=false
+  const neonLight=at(mount,new T.PointLight(0x00e5ff,0,7.5,1.6),0,.12,0)
+  let neonActive=false
+  function setNeon(hex){
+    if(!hex){neonActive=false;neonMesh.visible=false;neonLight.intensity=0;return}
+    neonActive=true;neonMat.color.set(hex);neonLight.color.set(hex);neonMesh.visible=true;neonLight.intensity=2.4
+  }
+  function update(state){
     const night=state.night||0
     const lit=state.lights?1:0,stop=state.braking?1:0
     white.emissive.setHex(0xd9eeff);white.emissiveIntensity=lit?4.45:1.36
@@ -422,7 +440,9 @@ function lamps(mount,get,probe){
     frontPool.visible=!!lit;tailPool.visible=tailPool.opacity>.01
     beam.intensity=lit*(51+Math.pow(night,1.59)*385)
     beam.visible=true
+    if(neonActive){neonMat.opacity=.35+.35*night;neonLight.intensity=1.6+1.8*night}
   }
+  return {update,setPlate:plateRig.setText,setNeon}
 }
 
 function configure(model,probe){
@@ -504,13 +524,13 @@ export async function createBMW(scene){
   const probe={map:{value:null},active:{value:0}}
   const get=id=>gltf.scene.getObjectByName('Object_'+id)
   const lacquer=configure(gltf.scene,probe)
-  const roll=wheels(mount,get),dash=cockpit(mount,get,probe),light=lamps(mount,get,probe)
+  const roll=wheels(mount,get),dash=cockpit(mount,get,probe),lamp=lamps(mount,get,probe)
   contact(root)
   const glass=get(45)
   const eye=V(-.395,1.044,.205)
   function update(dt,state){
     glass.visible=!state.inside
-    roll(dt,state);dash(state);light(state)
+    roll(dt,state);dash(state);lamp.update(state)
   }
   function setReflection(texture){
     probe.map.value=texture
@@ -520,5 +540,5 @@ export async function createBMW(scene){
     if(hex)lacquer.color.set(hex)
   }
   update(0,{speed:0,steer:0,time:0})
-  return {root,eye,update,setReflection,setColor}
+  return {root,eye,update,setReflection,setColor,setPlate:lamp.setPlate,setNeon:lamp.setNeon}
 }

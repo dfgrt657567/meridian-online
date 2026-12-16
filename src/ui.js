@@ -1,7 +1,7 @@
 import {mouseLook} from './mouse.js'
 import {skies} from './climate.js'
 import {depots,spot,clamp,PI} from './atlas.js'
-import {CAR_COLORS} from './multiplayer.js'
+import {CAR_COLORS,NEON_COLORS} from './multiplayer.js'
 const icons={
  play:'M4 12h15m-6-6 6 6-6 6',
  online:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
@@ -31,7 +31,7 @@ export function hud(api){
  let releasedAt=-1000
  let mode='intro',page='root',hide=false,hold=0,now=0,dirty=true
  const isHost=false
- app.innerHTML='<div id="menu"><div id="brand"><span>'+svgLogo+' MADE BY TANU</span></div><div id="panel"></div><div id="edition">MERIDIAN &nbsp; / &nbsp; MADE BY TANU</div><div id="meta"></div></div><div id="hud" hidden><div id="area"></div><div id="readout"></div><div id="action"></div><div id="hint"></div></div><div id="fps"></div><div id="note"></div>'
+ app.innerHTML='<div id="menu"><div id="brand"><span>'+svgLogo+' MADE BY TANU</span></div><div id="panel"></div><div id="edition">MERIDIAN &nbsp; / &nbsp; MADE BY TANU</div><div id="meta"></div></div><div id="hud" hidden><div id="area"></div><div id="readout"></div><div id="action"></div><div id="hint"></div><div id="chatBar" hidden><input id="chatInput" maxlength="120" placeholder="Type message & press Enter..." autocomplete="off"></div></div><div id="fps"></div><div id="note"></div>'
  const panel=get('panel'),menu=get('menu'),info=get('hud'),note=get('note'),area=get('area'),action=get('action'),read=get('readout')
  const blurb=()=>get('meta').innerHTML='<b>BMW M8</b><span>COMPETITION &nbsp; / &nbsp; WIDEBODY</span>'
  const save=()=>{if(api.qa)return;try{localStorage.setItem('meridian1',JSON.stringify(s))}catch{}}
@@ -83,26 +83,39 @@ export function hud(api){
   }else if(p==='online'){
    const inRoom=!!mp?.roomCode
    const swatches=CAR_COLORS.map(c=>'<button type="button" class="mpSwatch'+(mp.color===c.hex?' active':'')+'" data-color="'+c.hex+'" title="'+c.name+'" style="background:'+c.hex+'"></button>').join('')
+   const neons=NEON_COLORS.map(n=>'<button type="button" class="mpNeonBtn'+(mp.neon===n.hex?' active':'')+'" data-neon="'+n.hex+'">'+n.name+'</button>').join('')
+   const rec=mp.records||{}
+   const recHtml='<div class="mpRecords"><span>Top Speed: <b>'+(rec.topSpeed?rec.topSpeed.name+' ('+rec.topSpeed.value+' km/h)':'—')+'</b></span><span>Best Drift: <b>'+(rec.bestDrift?rec.bestDrift.name+' ('+rec.bestDrift.value+')':'—')+'</b></span></div>'
+   const raceOpts=depots.map((d,i)=>'<option value="'+i+'">'+d[0]+'</option>').join('')
    const roomHtml=inRoom?
      '<div class="mpCard"><div class="mpCodeRow"><span>SERVER</span><strong>'+(mp.roomCode==='PUBLIC'?'GLOBAL':mp.roomCode)+'</strong><button type="button" class="mpBtn" data-act="mpCopy">Copy Link</button></div>'+
      '<div class="mpPlayers"><div class="mpPlayer"><i style="background:'+mp.color+'"></i>'+mp.name+' (You)</div>'+
-     mp.players.map(f=>'<div class="mpPlayer"><i style="background:'+f.color+'"></i>'+f.name+'</div>').join('')+'</div>'+
+     mp.players.map(f=>'<div class="mpPlayer"><i style="background:'+f.color+'"></i><span>'+f.name+'</span><button type="button" class="mpTpBtn" data-tp="'+f.id+'">Teleport</button></div>').join('')+'</div>'+
+     '<div class="mpRaceRow"><select id="raceTo" class="mpInput">'+raceOpts+'</select><button type="button" class="mpBtn primary" data-act="mpRace">Start Race</button></div>'+
+     recHtml+
      '<div class="mpActions"><button type="button" class="mpBtn primary full" data-act="'+(mode==='intro'?'d1':'play')+'">Drive Together</button></div></div>':
      '<div class="mpCard"><button type="button" class="mpBtn primary full" data-act="mpJoinPublic">Connect to Server</button></div>'
    panel.innerHTML=heading('MULTIPLAYER','Play Online')+
-     '<div class="mpProfile"><label>Your Name<input id="mpName" class="mpInput" maxlength="18" value="'+mp.name.replace(/"/g,'&quot;')+'"></label>'+
-     '<div class="mpColorLabel">BMW M8 Color<div class="mpSwatches">'+swatches+'</div></div></div>'+
-     roomHtml+'<p class="foot">Share the room code or invite link with friends. Press G in-game to honk.</p>'
-   const nameEl=get('mpName')
-   if(nameEl)nameEl.oninput=()=>mp.setProfile(nameEl.value,mp.color)
+     '<div class="mpProfile"><div class="mpTwoCol"><label>Your Name<input id="mpName" class="mpInput" maxlength="18" value="'+mp.name.replace(/"/g,'&quot;')+'"></label>'+
+     '<label>Number Plate<input id="mpPlate" class="mpInput code" maxlength="8" value="'+mp.plate.replace(/"/g,'&quot;')+'"></label></div>'+
+     '<div class="mpColorLabel">BMW M8 Color<div class="mpSwatches">'+swatches+'</div></div>'+
+     '<div class="mpColorLabel">Night Underglow<div class="mpNeons">'+neons+'</div></div></div>'+
+     roomHtml+'<p class="foot">In-game: T Chat · 1-4 Quick Callouts · N Neon · G Horn · E Ride</p>'
+   const nameEl=get('mpName'),plateEl=get('mpPlate')
+   if(nameEl)nameEl.oninput=()=>mp.setProfile(nameEl.value,null,null,null)
+   if(plateEl)plateEl.oninput=()=>mp.setProfile(null,null,plateEl.value,null)
    for(const sw of panel.querySelectorAll('.mpSwatch')){
-     sw.onclick=()=>mp.setProfile(nameEl?nameEl.value:mp.name,sw.dataset.color)
+     sw.onclick=()=>{mp.setProfile(null,sw.dataset.color,null,null);open('online')}
    }
-   const codeEl=get('mpCode')
-   if(codeEl)codeEl.onkeydown=e=>{if(e.key==='Enter')command('mpJoin')}
+   for(const nb of panel.querySelectorAll('.mpNeonBtn')){
+     nb.onclick=()=>{mp.setProfile(null,null,null,nb.dataset.neon);open('online')}
+   }
+   for(const tp of panel.querySelectorAll('[data-tp]')){
+     tp.onclick=()=>{if(mp.teleportToFriend(tp.dataset.tp,W))resume()}
+   }
   }else if(p==='keys'){
    panel.innerHTML=heading('MERIDIAN','Controls')+[
-    ['W A S D','Move / Drive'],['Mouse','Look around'],['Shift','Sprint or Nitro'],['F','Enter / Exit BMW'],['E','Ride in friend BMW'],['V','Spawn new BMW'],['C','Switch camera'],['Scroll','Camera distance'],['Space','Handbrake'],['L','Headlights'],['G','Horn (Online)'],['M','Map & Teleport'],['P','Weather'],['R','Distance to BMW'],['H','Hide HUD'],['Esc','Pause']
+    ['W A S D','Move / Drive'],['Mouse','Look around'],['Shift','Sprint or Nitro'],['F','Enter / Exit BMW'],['E','Ride in friend BMW'],['V','Spawn new BMW'],['N','Toggle Neon'],['T','Live Chat'],['1 - 4','Quick Callouts'],['G','Horn'],['C','Switch camera'],['Space','Handbrake'],['L','Headlights'],['M','Map & Teleport'],['P','Weather'],['Esc','Pause']
    ].map(([k,t])=>'<div class="keyrow">'+key(k)+t+'</div>').join('')
   }
  }
@@ -158,6 +171,7 @@ export function hud(api){
   if(id==='back')open(page==='keys'?'settings':'root')
   if(['climate','map','settings','keys','online'].includes(id))open(id)
   if(id==='mpJoinPublic')mp?.joinRoom('PUBLIC')
+  if(id==='mpRace'){const sel=get('raceTo');mp?.startRace(sel?+sel.value:0);resume()}
   if(id==='mpCopy'&&mp?.roomCode){
     const url=location.origin+location.pathname
     navigator.clipboard?.writeText(url).then(()=>notice('Game link copied!')).catch(()=>notice('Share this link'))
@@ -186,7 +200,10 @@ export function hud(api){
   if(hide)return
   hold-=dt
   if(hold<=0)note.classList.remove('up')
-  set(area,icon('pin')+spot(g.position.x,g.position.z)+(mp?.roomCode?' &nbsp;·&nbsp; <span class="mpHudTag">'+(mp.players.length+1)+' ONLINE</span>':''))
+  const r=mp?.raceInfo
+  const raceTag=r?(r.finished?' · <span class="mpHudTag">FINISHED '+((r.finishMs||0)/1000).toFixed(1)+'s</span>':r.now<r.startAt?' · <span class="mpHudTag">RACE IN '+Math.ceil((r.startAt-r.now)/1000)+'</span>':' · <span class="mpHudTag">RACE '+r.name+' '+r.dist+'m ('+((r.now-r.startAt)/1000).toFixed(1)+'s)</span>'):''
+  const driftTag=mp?.driftScore>15?' &nbsp;·&nbsp; <span class="mpHudTag">DRIFT '+mp.driftScore+'</span>':''
+  set(area,icon('pin')+spot(g.position.x,g.position.z)+(mp?.roomCode?' &nbsp;·&nbsp; <span class="mpHudTag">'+(mp.players.length+1)+' ONLINE</span>':'')+raceTag+driftTag)
   const nearFriend=!drive&&!mp?.ridingId?mp?.nearestFriend(g.walk.x,g.walk.z,5.5):null
   set(action,mp?.ridingId?key('E')+' Exit '+mp.ridingName+"'s BMW":nearFriend?key('E')+' Ride with '+nearFriend.name:(!drive&&!mp?.localCarDespawned&&g.distance()<=4.05)?key('F')+' Enter BMW':drive&&Math.abs(g.car.speed)<1.8?key('F')+' Exit car':'')
   set(read,drive?'<b>'+Math.round(Math.abs(g.car.speed)*3.6)+'</b> km/h &nbsp; '+(g.car.speed<-.15?'R':Math.abs(g.car.speed)<.2?'P':'D'+g.car.gear)+
@@ -195,16 +212,33 @@ export function hud(api){
   get('hint').style.opacity=(now<11||drive&&Math.abs(g.car.speed)<4)?1:0
  }
  app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)command(b.dataset.act)})
- window.addEventListener('keydown',e=>{
+  const chatBar=get('chatBar'),chatInput=get('chatInput')
+  if(chatInput){
+    chatInput.onkeydown=e=>{
+      e.stopPropagation()
+      if(e.key==='Enter'){
+        const txt=chatInput.value.trim()
+        if(txt)mp?.sendChat(txt)
+        chatInput.value='';chatBar.hidden=true;mouse.acquire()
+      }else if(e.key==='Escape'){
+        chatInput.value='';chatBar.hidden=true;mouse.acquire()
+      }
+    }
+  }
+  window.addEventListener('keydown',e=>{
    if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return
+   if(chatBar&&!chatBar.hidden)return
    const k=e.code
    if(k==='Escape'){if(mode==='play')pause();else if(page!=='root')command('back');else if(mode==='pause'&&performance.now()-releasedAt>195)resume();return}
    if(mode!=='play'){
-     if(e.target.tagName==='INPUT')return
+     if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return
      if(k==='Enter'&&page==='root'&&e.target.tagName!=='BUTTON'&&e.target.tagName!=='A')command(mode==='intro'?'d1':'play')
      else if(k==='KeyM'&&page==='map')mode==='pause'?resume():open()
      return
    }
+   if(k==='KeyT'&&chatBar){e.preventDefault();chatBar.hidden=false;g.keys.clear();if(document.pointerLockElement)document.exitPointerLock();chatInput.focus();return}
+   if(k==='KeyN'){mp?.toggleNeon();return}
+   if(k==='Digit1'||k==='Digit2'||k==='Digit3'||k==='Digit4'){mp?.sendEmote(+k.slice(-1));return}
    if(k==='KeyG'){mp?.sendHorn();return}
    if(k==='KeyV'){if(!mp?.ridingId)mp?.spawnCar(W);return}
    if(k==='KeyE'){
@@ -229,7 +263,7 @@ export function hud(api){
   refreshOnline(){
   if(mode==='play')return
   const activeId=document.activeElement?.id
-  if(activeId==='rootName'||activeId==='mpName')return
+  if(activeId==='rootName'||activeId==='mpName'||activeId==='mpPlate'||activeId==='chatInput')return
   if(page==='online'||page==='root')open(page)
   dirty=true
  },

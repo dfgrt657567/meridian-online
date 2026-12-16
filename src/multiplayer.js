@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { createBMW } from './bmw.js'
-import { angle } from './atlas.js'
+import { angle, depots } from './atlas.js'
 
 export const CAR_COLORS = [
   { name: 'BMW Blue', hex: '#235988' },
@@ -11,6 +11,21 @@ export const CAR_COLORS = [
   { name: 'Pearl White', hex: '#d8dde3' },
   { name: 'Violet', hex: '#5f2d82' },
 ]
+
+export const NEON_COLORS = [
+  { name: 'Off', hex: '' },
+  { name: 'Cyan', hex: '#00e5ff' },
+  { name: 'Pink', hex: '#ff2a6d' },
+  { name: 'Green', hex: '#39ff14' },
+  { name: 'Purple', hex: '#bc13fe' },
+]
+
+export const EMOTES = {
+  1: 'Race?',
+  2: 'Follow me!',
+  3: 'Wait up!',
+  4: 'Nice drift!',
+}
 
 function makeNameTag(name, color) {
   const canvas = document.createElement('canvas')
@@ -83,8 +98,19 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
   let localCarIdle = 0
   let localCarDespawned = false
   let carSeq = 1
+  let records = { topSpeed: null, bestDrift: null }
+  let myBestSpeed = 0
+  let driftScore = 0
+  let myBestDrift = 0
+  let race = null // { to, startAt, x, z, name, finished, finishMs }
   const passPos = new T.Vector3()
   const passLook = new T.Vector3()
+
+  // 3D Finish Beacon for Street Race
+  const beaconMat = new T.MeshBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false })
+  const beacon = new T.Mesh(new T.CylinderGeometry(3.2, 3.2, 60, 24, 1, true), beaconMat)
+  beacon.visible = false
+  scene.add(beacon)
 
   const saved = (() => {
     try {
@@ -96,14 +122,18 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
 
   let myName = String(saved.name || 'Driver-' + Math.floor(100 + Math.random() * 900)).slice(0, 18)
   let myColor = saved.color || CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)].hex
+  let myPlate = String(saved.plate || 'TANU').slice(0, 8).toUpperCase() || 'TANU'
+  let myNeon = typeof saved.neon === 'string' ? saved.neon : ''
   car.setColor(myColor)
+  car.setPlate(myPlate)
+  car.setNeon(myNeon)
 
   const remotes = new Map() // id -> { id, name, color, bmw, tag, cur, target, ready, idleTime }
   const parkedCars = new Map() // carId -> { id, x, y, z, yaw, color, bmw, createdAt }
 
   function saveProfile() {
     try {
-      localStorage.setItem('meridian_mp', JSON.stringify({ name: myName, color: myColor }))
+      localStorage.setItem('meridian_mp', JSON.stringify({ name: myName, color: myColor, plate: myPlate, neon: myNeon }))
     } catch {}
   }
 
@@ -117,6 +147,8 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
       id: info.id,
       name: info.name || 'Driver',
       color: info.color || '#c9342b',
+      plate: info.plate || 'TANU',
+      neon: info.neon || '',
       bmw: null,
       tag: null,
       ready: false,
@@ -146,6 +178,8 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
         return
       }
       bmw.setColor(entry.color)
+      bmw.setPlate(entry.plate)
+      bmw.setNeon(entry.neon)
       const tag = makeNameTag(entry.name, entry.color)
       bmw.root.add(tag.sprite)
       bmw.root.position.set(entry.cur.x, entry.cur.y, entry.cur.z)
@@ -292,6 +326,7 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
         hostId = msg.hostId
         for (const p of msg.players || []) spawnRemote(p)
         for (const c of msg.parkedCars || []) addParkedCar(c)
+        if (msg.records) records = msg.records
         if (typeof msg.weather === 'number' && msg.weather !== settings.weather && onWeather) {
           onWeather(msg.weather)
         }
@@ -327,8 +362,12 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
         if (entry) {
           entry.name = msg.name || entry.name
           entry.color = msg.color || entry.color
+          if (typeof msg.plate === 'string') entry.plate = msg.plate
+          if (typeof msg.neon === 'string') entry.neon = msg.neon
           if (entry.bmw) {
             entry.bmw.setColor(entry.color)
+            entry.bmw.setPlate(entry.plate)
+            entry.bmw.setNeon(entry.neon)
             if (entry.tag) {
               entry.bmw.root.remove(entry.tag.sprite)
               entry.tag.tex.dispose()
@@ -338,6 +377,26 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
             entry.bmw.root.add(entry.tag.sprite)
           }
           notifyChange()
+        }
+      } else if (msg.type === 'records') {
+        if (msg.records) {
+          records = msg.records
+          notifyChange()
+        }
+      } else if (msg.type === 'race_start') {
+        const d = depots[msg.to] || depots[0]
+        race = { to: msg.to, name: d[0], x: d[1], z: d[2], startAt: msg.startAt, finished: false, finishMs: 0 }
+        beacon.position.set(d[1], 30, d[2])
+        beacon.visible = true
+        notice((msg.starter || 'Friend') + ' started race to ' + d[0] + '!')
+        notifyChange()
+      } else if (msg.type === 'race_finish') {
+        const sec = (msg.timeMs / 1000).toFixed(2)
+        notice('#' + msg.place + ' ' + msg.name + ' finished in ' + sec + 's!')
+        if (msg.id === playerId && race) {
+          race.finished = true
+          race.finishMs = msg.timeMs
+          setTimeout(() => { if (race?.finished) { race = null; beacon.visible = false; notifyChange() } }, 8000)
         }
       } else if (msg.type === 'weather') {
         if (typeof msg.weather === 'number' && onWeather) {
@@ -475,7 +534,7 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
       notice('Enter a room code')
       return
     }
-    connect(() => send({ type: 'join', code: clean, name: myName, color: myColor }))
+    connect(() => send({ type: 'join', code: clean, name: myName, color: myColor, plate: myPlate, neon: myNeon }))
   }
 
   function leaveRoom() {
@@ -485,15 +544,71 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     notifyChange()
   }
 
-  function setProfile(name, color) {
+  function setProfile(name, color, plate, neon) {
     if (typeof name === 'string' && name.trim()) myName = name.trim().slice(0, 18)
     if (typeof color === 'string') {
       myColor = color
       car.setColor(myColor)
     }
+    if (typeof plate === 'string') {
+      myPlate = plate.trim().toUpperCase().slice(0, 8) || 'TANU'
+      car.setPlate(myPlate)
+    }
+    if (typeof neon === 'string') {
+      myNeon = neon
+      car.setNeon(myNeon)
+    }
     saveProfile()
-    send({ type: 'profile', name: myName, color: myColor })
+    send({ type: 'profile', name: myName, color: myColor, plate: myPlate, neon: myNeon })
     notifyChange()
+  }
+
+  function toggleNeon() {
+    if (myNeon) {
+      setProfile(null, null, null, '')
+      notice('Underglow Neon: OFF')
+    } else {
+      setProfile(null, null, null, '#00e5ff')
+      notice('Underglow Neon: ON')
+    }
+  }
+
+  function teleportToFriend(id, world) {
+    const entry = remotes.get(id)
+    if (!entry) return false
+    const c = entry.cur
+    const tx = c.x - 7.5 * Math.sin(c.yaw)
+    const tz = c.z - 7.5 * Math.cos(c.yaw)
+    const ty = world ? world.floor(tx, tz) : c.y
+    if (game.driving) {
+      Object.assign(game.car, { x: tx, z: tz, yaw: c.yaw, speed: 0, steer: 0, gas: 0, slip: 0, braking: false })
+      car.root.position.set(tx, ty, tz)
+      car.root.rotation.set(0, c.yaw, 0)
+    } else {
+      game.walk.x = tx
+      game.walk.z = tz
+      game.walk.yaw = c.yaw
+      Object.assign(game.car, { x: tx + 3.5 * Math.cos(c.yaw), z: tz - 3.5 * Math.sin(c.yaw), yaw: c.yaw, speed: 0 })
+    }
+    localCarDespawned = false
+    localCarIdle = 0
+    notice('Teleported to ' + entry.name)
+    return true
+  }
+
+  function startRace(toIndex) {
+    if (!roomCode) {
+      notice('Connecting to server...')
+      return
+    }
+    send({ type: 'race_start', to: toIndex })
+  }
+
+  function sendEmote(num) {
+    const text = EMOTES[num]
+    if (!text) return
+    notice(myName + ': ' + text)
+    if (roomCode) send({ type: 'chat', text })
   }
 
   function sendWeather(weatherIndex) {
@@ -532,6 +647,42 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     }
 
     if (!roomCode) return
+
+    // Speed & Drift record tracking
+    if (game.driving) {
+      const kmh = Math.abs(game.car.speed) * 3.6
+      if (kmh > myBestSpeed + 3 && kmh > 40) {
+        myBestSpeed = kmh
+        if (!records.topSpeed || kmh > records.topSpeed.value) {
+          send({ type: 'record', topSpeed: kmh })
+        }
+      }
+      if (Math.abs(game.car.slip) > 0.18 && Math.abs(game.car.speed) > 8) {
+        driftScore += Math.abs(game.car.slip) * Math.abs(game.car.speed) * dt * 12
+      } else if (driftScore > 25) {
+        if (driftScore > myBestDrift) {
+          myBestDrift = driftScore
+          if (!records.bestDrift || driftScore > records.bestDrift.value) {
+            send({ type: 'record', bestDrift: driftScore })
+          }
+        }
+        driftScore = 0
+      } else {
+        driftScore = Math.max(0, driftScore - dt * 30)
+      }
+    } else {
+      driftScore = 0
+    }
+
+    // Street race finish check
+    if (race && !race.finished && Date.now() >= race.startAt) {
+      const px = game.driving ? game.car.x : game.walk.x
+      const pz = game.driving ? game.car.z : game.walk.z
+      if (Math.hypot(px - race.x, pz - race.z) < 24) {
+        race.finished = true
+        send({ type: 'race_finish' })
+      }
+    }
 
     // Broadcast local state at ~20 Hz
     sendTimer += dt
@@ -620,9 +771,25 @@ export function createMultiplayer({ scene, game, car, settings, notice, onChange
     togglePassengerView,
     posePassenger,
     spawnCar,
+    toggleNeon,
+    teleportToFriend,
+    startRace,
+    sendEmote,
     get localCarDespawned() { return localCarDespawned },
     get ridingId() { return ridingId },
     get ridingName() { return ridingId ? remotes.get(ridingId)?.name || 'Friend' : '' },
+    get plate() { return myPlate },
+    get neon() { return myNeon },
+    get records() { return records },
+    get driftScore() { return Math.round(driftScore) },
+    get raceInfo() {
+      if (!race) return null
+      const now = Date.now()
+      const px = game.driving ? game.car.x : game.walk.x
+      const pz = game.driving ? game.car.z : game.walk.z
+      const dist = Math.round(Math.hypot(px - race.x, pz - race.z))
+      return { ...race, now, dist }
+    },
     get status() { return status },
     get roomCode() { return roomCode },
     get playerId() { return playerId },

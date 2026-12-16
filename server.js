@@ -181,6 +181,8 @@ wss.on('connection', (ws) => {
         weather: Number.isFinite(msg.weather) ? msg.weather : 0,
         players: new Map([[client.id, client]]),
         parkedCars: new Map(),
+        records: { topSpeed: null, bestDrift: null },
+        race: null,
       };
       rooms.set(code, room);
       client.room = code;
@@ -203,6 +205,8 @@ wss.on('connection', (ws) => {
             weather: 0,
             players: new Map(),
             parkedCars: new Map(),
+            records: { topSpeed: null, bestDrift: null },
+            race: null,
           };
           rooms.set('PUBLIC', room);
         } else {
@@ -217,9 +221,11 @@ wss.on('connection', (ws) => {
       removeFromRoom(client);
       client.name = String(msg.name || 'Driver').slice(0, 18) || 'Driver';
       client.color = String(msg.color || '#c9342b').slice(0, 16);
+      if (typeof msg.plate === 'string') client.plate = msg.plate.slice(0, 8) || 'TANU';
+      if (typeof msg.neon === 'string') client.neon = msg.neon.slice(0, 16);
       const existing = [];
       for (const [id, p] of room.players) {
-        existing.push({ id, name: p.name, color: p.color, state: p.state });
+        existing.push({ id, name: p.name, color: p.color, plate: p.plate || 'TANU', neon: p.neon || '', state: p.state });
       }
       room.players.set(client.id, client);
       client.room = code;
@@ -232,12 +238,13 @@ wss.on('connection', (ws) => {
         weather: room.weather,
         players: existing,
         parkedCars: [...room.parkedCars.values()],
+        records: room.records,
       });
       broadcast(
         room,
         {
           type: 'player_join',
-          player: { id: client.id, name: client.name, color: client.color, state: null },
+          player: { id: client.id, name: client.name, color: client.color, plate: client.plate || 'TANU', neon: client.neon || '', state: null },
         },
         client.id
       );
@@ -253,12 +260,14 @@ wss.on('connection', (ws) => {
     } else if (msg.type === 'profile') {
       if (typeof msg.name === 'string') client.name = msg.name.slice(0, 18) || 'Driver';
       if (typeof msg.color === 'string') client.color = msg.color.slice(0, 16);
+      if (typeof msg.plate === 'string') client.plate = msg.plate.slice(0, 8) || 'TANU';
+      if (typeof msg.neon === 'string') client.neon = msg.neon.slice(0, 16);
       if (!client.room) return;
       const room = rooms.get(client.room);
       if (room) {
         broadcast(
           room,
-          { type: 'profile', id: client.id, name: client.name, color: client.color },
+          { type: 'profile', id: client.id, name: client.name, color: client.color, plate: client.plate || 'TANU', neon: client.neon || '' },
           client.id
         );
       }
@@ -305,6 +314,38 @@ wss.on('connection', (ws) => {
       if (room.parkedCars.delete(carId)) {
         broadcast(room, { type: 'despawn_car', carId }, client.id);
       }
+    } else if (msg.type === 'record') {
+      if (!client.room) return;
+      const room = rooms.get(client.room);
+      if (!room) return;
+      let updated = false;
+      if (Number.isFinite(msg.topSpeed) && (!room.records.topSpeed || msg.topSpeed > room.records.topSpeed.value)) {
+        room.records.topSpeed = { name: client.name, value: Math.round(msg.topSpeed) };
+        updated = true;
+      }
+      if (Number.isFinite(msg.bestDrift) && (!room.records.bestDrift || msg.bestDrift > room.records.bestDrift.value)) {
+        room.records.bestDrift = { name: client.name, value: Math.round(msg.bestDrift) };
+        updated = true;
+      }
+      if (updated) {
+        broadcast(room, { type: 'records', records: room.records });
+      }
+    } else if (msg.type === 'race_start') {
+      if (!client.room) return;
+      const room = rooms.get(client.room);
+      if (!room) return;
+      const to = Number(msg.to) || 0;
+      room.race = { to, startAt: Date.now() + 3400, finishers: [] };
+      broadcast(room, { type: 'race_start', to, startAt: room.race.startAt, starter: client.name });
+    } else if (msg.type === 'race_finish') {
+      if (!client.room) return;
+      const room = rooms.get(client.room);
+      if (!room || !room.race) return;
+      if (room.race.finishers.includes(client.id)) return;
+      room.race.finishers.push(client.id);
+      const place = room.race.finishers.length;
+      const timeMs = Math.max(0, Date.now() - room.race.startAt);
+      broadcast(room, { type: 'race_finish', id: client.id, name: client.name, place, timeMs });
     }
   });
 
