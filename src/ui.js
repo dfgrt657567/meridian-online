@@ -44,13 +44,20 @@ export function hud(api){
   blurb()
   if(p==='root'){
    const init=mode==='intro'
+   const nameBox=mp?'<div class="mpQuickName"><label>Driver Name<input id="rootName" class="mpInput" maxlength="18" placeholder="Enter your name" value="'+mp.name.replace(/"/g,'&quot;')+'"></label></div>':''
    panel.innerHTML='<div class="eyebrow"><i></i>KITANO &nbsp; / &nbsp; JAPAN</div><h1>MERIDIAN</h1><div class="sub">Free Drive</div>'+
+     nameBox+
      (init?row('d1','Drive Now','auto',key('Enter'),'primary')+row('play','Walk Around','foot'):row('play','Resume','play',key('Enter'),'primary'))+
      row('online','Play Online','online',mp?.roomCode?(mp.players.length+1)+' Online':'Connecting...')+
      row('map','Map','pin',init?depots[0][0]:spot(g.position.x,g.position.z))+
      row('climate','Weather',s.weather,skies[s.weather].name)+
      row('settings','Settings','sliders')+
      (isHost?'<button class="quit" data-act="exit">'+icon('power')+'Quit Game</button>':'')
+   const rootName=get('rootName')
+   if(rootName){
+     rootName.oninput=()=>mp.setProfile(rootName.value,mp.color)
+     rootName.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();command(init?'d1':'play')}}
+   }
   }else if(p==='climate'){
    panel.innerHTML=heading('ENVIRONMENT','Weather')+skies.map(({name},i)=>row('w'+i,name,i,s.weather===i?icon('check'):'',s.weather===i?'active':'')).join('')+
     '<p class="foot">Select a weather preset to preview it on the map immediately.</p>'
@@ -205,7 +212,13 @@ export function hud(api){
  return {
   get mode(){return mode},set mode(m){mode=m;menu.hidden=m!=='intro'},
   get dirty(){return dirty},sync,command,notice,pause,stepLook:mouse.stepLook,
-  refreshOnline(){if(mode!=='play'&&(page==='online'||page==='root'))open(page);dirty=true},
+  refreshOnline(){
+  if(mode==='play')return
+  const activeId=document.activeElement?.id
+  if(activeId==='rootName'||activeId==='mpName')return
+  if(page==='online'||page==='root')open(page)
+  dirty=true
+ },
   refreshWeather(){if(mode!=='play'&&page==='climate')open('climate');dirty=true}
  }
 }

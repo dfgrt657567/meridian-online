@@ -117,3 +117,5 @@ kbd{font:600 .72rem/1.05 'Segoe UI';display:inline-block;padding:.28rem .46rem;b
 .mpPlayer{display:flex;align-items:center;gap:8px;font-size:14px;color:#eaf1f7}
 .mpPlayer i{width:10px;height:10px;border-radius:50%;display:inline-block;border:1px solid rgba(255,255,255,.5)}
 .mpHudTag{color:#6cccf6;font-weight:700;letter-spacing:.06em}
+.mpQuickName{margin:6px 0 10px}
+.mpQuickName label{display:flex;flex-direction:column;gap:5px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.65)}
