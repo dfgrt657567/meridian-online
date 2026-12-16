@@ -1,0 +1,11 @@
+Meridian · Morax Hub
+Toyota Altezza SXE10 BDB - GAME/RENDER READY by takeover (https://sketchfab.com/takeoverteam)
+https://sketchfab.com/3d-models/toyota-altezza-sxe10-bdb-gamerender-ready-c4c34ef6a690489a9db7c76f4d2fb544
+Derived from the local Slipstream assets. Re-centred and simplified exterior, two detail levels, replacement wheels, materials, lights and plates.
+
+Lowpoly MPV/SUV by Han66st (https://sketchfab.com/Han66st)
+https://sketchfab.com/3d-models/lowpoly-mpvsuv-cc118f44b28f4ac8b54ed76fe969a49f
+Derived from the local Grizzly assets. Models split, re-centred, encoded as compact indexed meshes and adapted with moving wheels, materials, lights and plates.
+
+Both works are licensed under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+The authors have not endorsed this adaptation.
