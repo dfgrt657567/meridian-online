@@ -41,9 +41,23 @@ function rainfall(scene){
 }
 export async function climate(scene,renderer){
  const load=new HDRLoader()
- const maps=await Promise.all(['kloofendal_overcast_puresky','sky','qwantani_dusk_2_puresky'].map(async file=>{
-   const t=await load.loadAsync(E(file+'.hdr'));t.mapping=T.EquirectangularReflectionMapping;return t
+ const files=['kloofendal_overcast_puresky','sky','qwantani_dusk_2_puresky']
+ const maps=[null,null,null]
+ async function loadHdr(idx){
+   const t=await load.loadAsync(E(files[idx]+'.hdr'))
+   t.mapping=T.EquirectangularReflectionMapping
+   maps[idx]=t
+   return t
+ }
+ await loadHdr(0)
+ maps[1]=maps[0];maps[2]=maps[0]
+ const bgPromises=[1,2].map(idx=>loadHdr(idx).then(()=>{
+   if(skies[current]?.file===idx){
+     scene.environment=maps[idx]
+     dome.select(params,current)
+   }
  }))
+ void bgPromises
  const sun=new T.DirectionalLight(),fill=new T.HemisphereLight(0xe5f0ff,0x918779)
  const fog=new T.FogExp2(),dome=makeSky(scene,maps)
  const {rain,clock}=rainfall(scene)
