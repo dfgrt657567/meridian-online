@@ -254,7 +254,8 @@ export function hud(api){
    g.key(k,true)
  })
  window.addEventListener('keyup',e=>g.key(e.code,false))
- window.addEventListener('blur',()=>{if(mode==='play'&&!api.qa)pause()})
+ window.addEventListener('blur',()=>{g.keys.clear();if(mode==='play'&&!api.qa)pause()})
+ window.addEventListener('contextmenu',()=>g.keys.clear())
  window.addEventListener('wheel',e=>{if(mode==='play'){e.preventDefault();g.wheel(e.deltaY)}},{passive:false})
  open()
  return {

@@ -37,7 +37,7 @@ export function mouseLook(api,isPlaying,notice,onUnlock){
     acquire()
   })
   window.addEventListener('mouseup',()=>{drag=false})
-  window.addEventListener('blur',cancel)
+  window.addEventListener('blur',()=>{cancel();api.game?.keys?.clear?.()})
   window.addEventListener('mousemove',e=>{
     if(!isPlaying()||(!drag&&!document.pointerLockElement))return
     // Ignore invalid/raw absolute-axis sentinel values, per axis. Zero
@@ -47,6 +47,7 @@ export function mouseLook(api,isPlaying,notice,onUnlock){
   })
   document.addEventListener('pointerlockchange',()=>{
     cancel()
+    api.game?.keys?.clear?.()
     if(document.pointerLockElement){
       if(!isPlaying())document.exitPointerLock()
     }else if(isPlaying())onUnlock()
